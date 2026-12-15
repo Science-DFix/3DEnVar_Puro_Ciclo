@@ -1,0 +1,22 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -q pesqmini
+#PBS -l select=1:ncpus=64
+#PBS -l walltime=00:30:00
+#PBS -N MPAS_Sequence
+#PBS -j oe
+#PBS -o MPAS_Sequence.out
+
+cd "${PBS_O_WORKDIR}" || exit 1   # pasta de onde o qsub foi feito
+source ../config.bash
+
+# Carregar ambiente MPICH
+source "${DIR_SOFT}/env_wrf_wps.bash"
+export GFORTRAN_CONVERT_UNIT='big_endian:101-200'
+
+# Definir NP para os scripts
+export NP=${NP_GLOBAL}
+
+# Executar o mestre
+./master_run.bash
+

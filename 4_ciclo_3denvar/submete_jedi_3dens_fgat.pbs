@@ -1,0 +1,48 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -l select=2:ncpus=32:mpiprocs=32:mem=1500gb
+#PBS -l place=scatter:excl
+#PBS -q aux
+#PBS -l walltime=24:00:00
+#PBS -N JEDI_3DENS_FGAT
+#PBS -j oe
+#PBS -o JEDI_3DENS_FGAT.out
+# ==============================================================================
+# submete_jedi_3dens_fgat.pbs — MPAS-JEDI 3DEnVar Puro + FGAT
+#
+# 2 nós x 32 processos: a DA com 40 membros usa ~2,4 TB de memória no total.
+# ==============================================================================
+
+echo "======================================================"
+echo " Job iniciado em: $(date)"
+echo " Host: $(hostname)"
+echo " Job ID: ${PBS_JOBID}"
+echo "======================================================"
+
+# ==========================================================
+# CRÍTICO: Trava do OpenMP para não explodir os nós
+# ==========================================================
+export OMP_NUM_THREADS=1
+export OMP_STACKSIZE=64M
+
+cd "${PBS_O_WORKDIR}" || exit 1   # pasta de onde o qsub foi feito
+source ../config.bash
+source "${DIR_SOFT}/env_wrf_wps.bash"
+export GFORTRAN_CONVERT_UNIT='big_endian:101-200'
+
+export PRECISION="${PRECISION:-single}"
+echo "── Precisão ──"
+echo "PRECISION=${PRECISION}"
+echo
+
+ulimit -s unlimited
+
+bash master_3dens_fgat.bash
+STATUS=$?
+
+echo "======================================================"
+echo " Job finalizado em: $(date)"
+echo " Status: ${STATUS}"
+echo "======================================================"
+
+exit ${STATUS}

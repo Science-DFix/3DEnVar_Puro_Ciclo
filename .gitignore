@@ -1,0 +1,5 @@
+area.conf
+*.log
+*.out
+.job
+__pycache__/

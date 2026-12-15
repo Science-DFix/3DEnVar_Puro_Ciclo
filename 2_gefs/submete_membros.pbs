@@ -1,0 +1,36 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -l select=1:ncpus=256
+#PBS -l place=excl
+#PBS -l walltime=08:00:00
+#PBS -j oe
+# ==============================================================================
+# submete_membros.pbs — Todos os membros de uma data, em lotes, num nó inteiro.
+# Job em array: cada índice é uma data de DATAS_ENS. O roda_tudo.bash o submete com
+#   -v ETAPA=prepara   (ungrib + condição inicial)
+#   -v ETAPA=preve     (previsão de 6 h; 5 lotes de ~33 min com 40 membros)
+# ==============================================================================
+cd "${PBS_O_WORKDIR}" || exit 1   # pasta de onde o qsub foi feito
+source ../config.bash
+source "${DIR_SOFT}/env_wrf_wps.bash"
+export GFORTRAN_CONVERT_UNIT='big_endian:101-200'
+export OMP_NUM_THREADS=1
+ulimit -s unlimited
+
+DATA=$(echo ${DATAS_ENS} | cut -d' ' -s -f"${PBS_ARRAY_INDEX}")
+[ $(echo ${DATAS_ENS} | wc -w) -eq 1 ] && [ "${PBS_ARRAY_INDEX}" -eq 1 ] && DATA=$(echo ${DATAS_ENS})
+[ -n "${DATA}" ] || exit 0        # o array do PBS tem no mínimo 2 índices
+echo "=== ${ETAPA} ${DATA} em $(hostname) — $(date)"
+
+FALHAS=0; VAGA=0; PIDS=()
+espera_lote() { local p; for p in "${PIDS[@]}"; do wait "${p}" || FALHAS=$(( FALHAS + 1 )); done; PIDS=(); VAGA=0; }
+for M in ${LISTA_MEMBROS}; do
+    C1=$(( VAGA * NP_MEMBRO ))    # cada membro do lote fica numa faixa própria de núcleos
+    taskset -c "${C1}-$(( C1 + NP_MEMBRO - 1 ))" bash membro.bash "${ETAPA}" "${DATA}" "${M}" &
+    PIDS+=($!); VAGA=$(( VAGA + 1 ))
+    [ ${VAGA} -eq "${MEMBROS_POR_NO}" ] && espera_lote
+done
+espera_lote
+
+echo "=== fim ${ETAPA} ${DATA}: ${FALHAS} falha(s) — $(date)"
+[ ${FALHAS} -eq 0 ]

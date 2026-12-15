@@ -1,0 +1,93 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -l select=1:ncpus=64:mpiprocs=64
+#PBS -l place=scatter
+#PBS -l walltime=02:00:00
+#PBS -N BUMPLOC
+#PBS -j oe
+#PBS -o BUMPLOC.out
+# ==============================================================================
+# submete_bumploc.pbs — Localização da B do ensemble: NICAS com comprimentos fixos
+# (LOC_H e LOC_V de config.bash). Roda uma vez; serve para todos os ciclos.
+# É gravada por processo MPI: tem de ter o mesmo número de processos da DA (NP_DA).
+# O membro 01 da 1ª data só fornece a geometria; os valores dele não entram na conta.
+# ==============================================================================
+cd "${PBS_O_WORKDIR}" || exit 1   # pasta de onde o qsub foi feito
+source ../config.bash
+source "${DIR_SOFT}/env_wrf_wps.bash"
+export GFORTRAN_CONVERT_UNIT='big_endian:101-200'
+export OMP_NUM_THREADS=1 OMP_STACKSIZE=64M
+ulimit -s unlimited
+
+DIR_BUILD="${DIR_BUILD_MPAS}"
+TESTINPUT="${DIR_SOFT}/mpas-bundle-3.0.2/mpas-jedi/test/testinput"
+BG=$(arq_bg "$(avanca_h "${CICLO_INICIO}" -6)" 01)
+DATA="$(data_mpas "${CICLO_INICIO}")"
+[ -s "${BG}" ] || { echo "ERRO: falta ${BG}"; exit 1; }
+
+mkdir -p "${DIR_LOC}" && cd "${DIR_LOC}" || exit 1
+ln -sf "${FILE_BASE}/60km/x1.163842.graph.info.part.${NP_DA}" .
+ln -sf "${FILE_BASE}/invariant/x1.163842.invariant.nc" .
+ln -sf "${BG}" x1.163842.init.nc
+ln -sf "${BG}" bg.nc
+ln -sf "${TESTINPUT}"/namelists/{geovars,keptvars}.yaml "${TESTINPUT}/obsop_name_map.yaml" .
+for f in "${DIR_BUILD}"/_deps/mpas_data-src/atmosphere/physics_wrf/files/{*.TBL,*DATA,*.DBL,VERSION,COMPATIBILITY}; do ln -sf "$f" .; done
+
+sed "s/DATA_INICIO/${DATA}:00:00/" "${DIR_REPO}/3_localizacao/namelist.atmosphere" > namelist.atmosphere
+cp "${DIR_REPO}/3_localizacao/streams.atmosphere" .
+for s in analysis background control ensemble; do
+    printf '%s\n' spechum stream_function surface_pressure temperature velocity_potential > "stream_list.atmosphere.${s}"
+done
+
+cat > run_bumploc.yaml << YAML
+geometry:
+  nml_file: ./namelist.atmosphere
+  streams_file: ./streams.atmosphere
+  deallocate non-da fields: true
+  interpolation type: unstructured
+  bump vunit: height
+
+background:
+  state variables: &incvars
+  - spechum
+  - surface_pressure
+  - temperature
+  - uReconstructMeridional
+  - uReconstructZonal
+  filename: ./bg.nc
+  date: '${DATA/_/T}:00:00Z'
+  stream name: ensemble
+
+background error:
+  covariance model: SABER
+  saber central block:
+    saber block name: BUMP_NICAS
+    active variables: *incvars
+    calibration:
+      io:
+        files prefix: ./diag_60km
+      drivers:
+        multivariate strategy: duplicated
+        compute nicas: true
+        write local nicas: true
+        write global nicas: true
+        write nicas grids: true
+      model:
+        level for 2d variables: last
+      sampling:
+        computation grid size: 2000
+      nicas:
+        resolution: 6.0
+        explicit length-scales: true
+        horizontal length-scale:
+          - groups: [common]
+            value: ${LOC_H}
+        vertical length-scale:
+          - groups: [common]
+            value: ${LOC_V}
+YAML
+
+mpiexec -n "${NP_DA}" -iface hsn0 -bind-to core -launcher fork \
+    "${DIR_BUILD}/bin/mpasjedi_error_covariance_toolbox.x" run_bumploc.yaml > run_bumploc.log 2>&1
+grep -q "status = 0" run_bumploc.log || { echo "ERRO: veja ${DIR_LOC}/run_bumploc.log"; tail -30 run_bumploc.log; exit 1; }
+echo "OK: $(ls diag_60km_nicas*.nc | wc -l) arquivos em ${DIR_LOC}"
