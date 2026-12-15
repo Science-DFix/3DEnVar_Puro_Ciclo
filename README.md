@@ -16,7 +16,7 @@ Ele também é uma aula: siga as partes em ordem e, no fim, você terá feito e 
 
 1. [A ideia em cinco minutos](#parte-1--a-ideia-em-cinco-minutos)
 2. [O caminho dos dados](#parte-2--o-caminho-dos-dados)
-3. [Preparar a sua área](#parte-3--preparar-a-sua-área)
+3. [Preparar a sua área: caminhos de entrada e saída, passo a passo](#parte-3--preparar-a-sua-área)
 4. [Primeiro experimento: 2 ciclos](#parte-4--primeiro-experimento-2-ciclos)
 5. [Passo a passo, com o que conferir](#parte-5--passo-a-passo-com-o-que-conferir)
 6. [Ler o resultado](#parte-6--ler-o-resultado)
@@ -121,44 +121,265 @@ Os membros **não** são corrigidos pela análise: a cada ciclo, partem de novo 
 
 ## Parte 3 — Preparar a sua área
 
-### Do que você precisa
+Esta parte não supõe que você já tenha mexido em scripts. Siga os passos na ordem, sem pular.
+
+### Antes de começar
+
+Você precisa de:
 
 - Conta no JACI e uma área de projeto, em `/lustre/projetos/PROJETO`.
 - Leitura em `/lustre/projetos/satdas/diego_workdir`, onde estão os programas compilados.
 - Leitura em `/oper/dados/dboper`, de onde vêm as observações do GDAS.
 - Acesso às filas `pesqextra` e `aux`.
+- `python3` com `numpy` e `h5py`, para o viés do AMSU-A. Teste: `python3 -c "import numpy, h5py"` não pode mostrar erro.
 - Espaço em disco: cerca de 350 GB para o teste de 2 ciclos; cerca de 4 TB para o período todo.
 
-### Baixar
+Nos exemplos, a pasta do aluno é **`/lustre/projetos/satdas/maria`**. Onde ela aparecer, escreva a **sua**: troque `satdas`
+pelo seu projeto e `maria` pelo nome da sua pasta.
+
+### Passo 1 — Entrar na sua pasta e baixar o pacote
+
+No terminal, já conectado ao JACI, rode uma linha por vez:
 
 ```bash
-cd /lustre/projetos/PROJETO/SEU_DIRETORIO
+mkdir -p /lustre/projetos/satdas/maria        # cria a sua pasta, se ainda não existir
+cd /lustre/projetos/satdas/maria              # entra nela
 git clone https://github.com/Science-DFix/3DEnVar_Puro_Ciclo.git
-cd 3DEnVar_Puro_Ciclo
+cd 3DEnVar_Puro_Ciclo                         # entra no pacote
+pwd                                           # mostra onde você está
 ```
 
-### Configurar
+O último comando tem de mostrar `/lustre/projetos/satdas/maria/3DEnVar_Puro_Ciclo`.
+**Todos os próximos comandos são dados dentro dessa pasta.**
 
-Tudo se ajusta em **um arquivo só**, o `config.bash`. Abra e confira, nesta ordem:
+### Passo 2 — Entender o que é uma variável de caminho
 
-1. **Caminhos** de entrada e de saída. O padrão é `SEU_DIRETORIO/SOURCE`; cada um pode apontar para outro lugar.
-2. **Período**: para a aula, use 2 ciclos:
+Os scripts precisam saber **onde ler** (entrada) e **onde gravar** (saída). Cada lugar desses fica guardado em uma *variável*,
+uma linha assim:
+
+```bash
+DIR_GEFS="${DIR_SOURCE}/datainput/GEFS"       # AAAA/MM/DD/HH; ~115 GB no período padrão
+```
+
+| Pedaço | O que é | Posso mudar? |
+|---|---|---|
+| `DIR_GEFS` | nome da variável | **não**: os scripts procuram por esse nome |
+| `=` | liga o nome ao valor | não, e **sem espaço** antes ou depois |
+| `"..."` | o valor: o caminho da pasta, entre aspas | **sim, é só isto que se muda** |
+| `# ...` | comentário, ignorado pelo computador | não é preciso |
+
+`${DIR_SOURCE}` quer dizer "coloque aqui o valor de `DIR_SOURCE`", que é a sua pasta mais `/SOURCE`. Para a Maria:
+
+```
+${DIR_SOURCE}/datainput/GEFS   →   /lustre/projetos/satdas/maria/SOURCE/datainput/GEFS
+```
+
+Por isso, **você não precisa escrever a sua pasta em cada variável**. Ela é informada uma vez só, no Passo 6.
+
+### Passo 3 — Decidir se você precisa mudar algum caminho
+
+Ache a sua situação:
+
+| Sua situação | O que mudar |
+|---|---|
+| É a minha primeira vez, quero seguir a aula | **nenhum caminho**; vá para o Passo 4 e mude só a data |
+| Minha área tem pouco espaço, quero gravar em outro disco | `DIR_GEFS`, `DIR_ENS_INIT`, `DIR_ENS_PREV` e `DIR_CICLO` |
+| Já tenho GEFS, membros ou observações prontos | a variável daquele dado (exemplo B, no Passo 5) |
+| Compilei o meu próprio `obs2ioda` | `OBS2IODA` |
+| Vou fazer outro experimento sem apagar o anterior | `DIR_CICLO` |
+
+Esta é a lista completa, na ordem em que aparece no arquivo.
+
+**Programas**
+
+| Variável | O que é | Mudar? |
+|---|---|---|
+| `DIR_BUILD_MPAS` | MPAS-A e MPAS-JEDI compilados | só se tiver a sua compilação |
+| `OBS2IODA` | programa que converte BUFR em IODA (é um arquivo, não uma pasta) | só se compilou o seu |
+| `OBS_ERRTABLE` | tabela de erros de observação (é um arquivo) | não |
+
+**Entrada: o que já existe no JACI.** O pacote só lê daqui.
+
+| Variável | O que é | Mudar? |
+|---|---|---|
+| `DIR_GFS_JACI` | GFS | não |
+| `DIR_OBS_JACI` | observações do GDAS, em BUFR | não |
+
+**Entrada: o que o pacote baixa ou converte para você.** As pastas são criadas sozinhas.
+
+| Variável | O que é | Mudar? |
+|---|---|---|
+| `DIR_GFS` | horários do GFS que faltarem no JACI | não |
+| `DIR_GEFS` | GEFS dos membros | se faltar espaço (~115 GB) ou se já tiver |
+| `DIR_PREPBUFR48` | PrepBUFR de 48 h, com as aeronaves | não |
+| `DIR_IODA` | observações convertidas | se já tiver |
+| `DIR_IODA_AVIAO` | aeronaves convertidas | se já tiver |
+| `DIR_SATBIAS_BASE` | viés inicial do AMSU-A | não |
+| `FILE_BASE` | malha e modelos de namelist | não |
+
+**Saída: os resultados**
+
+| Variável | O que é | Mudar? |
+|---|---|---|
+| `DIR_INIT_GLOBAL` | condição inicial da rodada livre | não |
+| `DIR_PREV_GLOBAL` | previsão da rodada livre | não |
+| `DIR_ENS_INIT` | trabalho dos membros | se faltar espaço (até ~1,5 TB) |
+| `DIR_ENS_PREV` | previsões dos membros | se faltar espaço (~3,7 TB) ou se já tiver |
+| `DIR_LOC_BASE` | localização | não |
+| `DIR_CICLO` | **análises e previsões do ciclo: o resultado final** | a cada novo experimento |
+
+### Passo 4 — Abrir o `config.bash` e mudar a data
+
+Esta primeira mudança é para treinar: encurtar o período para 2 ciclos.
+
+1. Abra o arquivo no editor `nano`:
 
    ```bash
-   CICLO_INICIO="2026010200"
-   CICLO_FIM="2026010206"
+   nano config.bash
    ```
 
-3. **Ensemble**: `MEMBROS=40` e `NOS_ENS=4` (nós usados ao mesmo tempo).
+2. Procure a linha: aperte `Ctrl`+`W`, digite `CICLO_FIM=` e aperte `Enter`.
+3. Com as **setas do teclado** (o mouse não move o cursor), vá até o número e troque só ele:
 
-### Criar a área
+   ```bash
+   CICLO_FIM="2026010800"      # antes
+   CICLO_FIM="2026010206"      # depois
+   ```
+
+   A data é ano, mês, dia e hora, tudo junto: `2026` `01` `02` `06` é 02/01/2026 às 06Z.
+
+4. Salve: `Ctrl`+`O` e depois `Enter`.
+5. Saia: `Ctrl`+`X`.
+6. Confira se gravou:
+
+   ```bash
+   grep "^CICLO_" config.bash
+   ```
+
+   ```
+   CICLO_INICIO="2026010200"   # 1ª análise; tem de ser 00Z
+   CICLO_FIM="2026010206"      # última análise (teste rápido de 2 ciclos: 2026010206)
+   ```
+
+> **Não tem `nano`?** Use o `vi`: `vi config.bash`, digite `/CICLO_FIM=` e `Enter` para achar a linha, aperte `i` para
+> poder escrever, faça a troca, aperte `Esc`, digite `:wq` e `Enter` para salvar e sair. Para sair sem salvar: `Esc`, `:q!`
+> e `Enter`.
+
+### Passo 5 — Mudar um caminho (só se o Passo 3 indicou)
+
+O modo de editar é o mesmo do Passo 4. Antes de escrever um caminho, veja se a pasta existe, com `ls`:
 
 ```bash
-bash prepara_ambiente.bash /lustre/projetos/PROJETO/SEU_DIRETORIO
+ls -d /lustre/projetos/satdas/disco_grande
 ```
 
-Ele confere os programas, cria os diretórios, liga a malha e mostra os caminhos que serão usados.
-**Só siga se aparecer `OK: área pronta`.**
+Se aparecer `No such file or directory`, o caminho está errado. Copie e cole o caminho certo, em vez de digitar.
+
+**Exemplo A — gravar as previsões dos membros em outro lugar**
+
+```bash
+DIR_ENS_PREV="${DIR_SOURCE}/dataout/PRV_Ensemble"                        # antes
+DIR_ENS_PREV="/lustre/projetos/satdas/disco_grande/maria/PRV_Ensemble"   # depois
+```
+
+A última pasta não precisa existir: ela é criada no Passo 6. Você só precisa ter permissão de escrita no lugar.
+
+**Exemplo B — usar dados que já estão prontos**
+
+```bash
+DIR_IODA="${DIR_SOURCE}/ioda_obs"                        # antes
+DIR_IODA="/lustre/projetos/satdas/colega/ioda_obs"       # depois
+```
+
+Aponte para a pasta que **contém as datas**, e não para dentro de uma data. Os nomes têm de ser estes:
+
+| Variável | Como os arquivos devem estar dentro dela |
+|---|---|
+| `DIR_IODA` | `2026010200/sfc_obs_2026010200.h5` |
+| `DIR_IODA_AVIAO` | `2026010200/aircraft_obs_2026010200.h5` |
+| `DIR_GEFS` | `2026/01/01/18/gep01.t18z.pgrb2a.0p50.f000` |
+| `DIR_ENS_PREV` | `2026010118/e01/bg.2026-01-02_00.00.00.nc` |
+
+> Se faltar alguma data, o pacote tenta criá-la **nessa mesma pasta**. Se a pasta é de um colega, combine antes.
+
+**Exemplo C — começar um experimento novo sem apagar o anterior**
+
+```bash
+DIR_CICLO="${DIR_SOURCE}/dataout/JEDI_CYCL_3DENVAR_FGAT"     # antes
+DIR_CICLO="${DIR_SOURCE}/dataout/JEDI_CYCL_TESTE_20MEMBROS"  # depois
+```
+
+**As cinco regras**
+
+| | Certo | Errado |
+|---|---|---|
+| Sem espaço em volta do `=` | `DIR_GEFS="/lustre/x/GEFS"` | `DIR_GEFS = "/lustre/x/GEFS"` |
+| Aspas retas, abrindo e fechando | `"/lustre/x/GEFS"` | `"/lustre/x/GEFS` ou `“/lustre/x/GEFS”` |
+| Caminho completo, começando com `/` | `"/lustre/x/GEFS"` | `"x/GEFS"` ou `"../GEFS"` |
+| Sem espaço nem acento nos nomes | `"/lustre/x/previsao_1"` | `"/lustre/x/previsão 1"` |
+| Nome da variável intacto | `DIR_GEFS=` | `DIR_gefs=` ou `GEFS=` |
+
+### Passo 6 — Informar a sua pasta e criar a área
+
+É aqui que você diz qual é a sua pasta. Escreva o caminho dela, **sem** `/SOURCE` e **sem** o nome do pacote:
+
+```bash
+bash prepara_ambiente.bash /lustre/projetos/satdas/maria
+```
+
+O comando confere os programas, cria as pastas e mostra cada variável com o valor final:
+
+```
+OK: área pronta
+PROGRAMAS
+  ...
+ENTRADA (já existe no JACI)
+  DIR_GFS_JACI       /p/projetos/ioper/data/external/gfs_0p25
+  DIR_OBS_JACI       /oper/dados/dboper/raw/arch/mod/ncep/gdas
+ENTRADA (baixada ou convertida pelo pacote)
+  DIR_GEFS           /lustre/projetos/satdas/maria/SOURCE/datainput/GEFS
+  ...
+SAÍDA
+  DIR_ENS_PREV       /lustre/projetos/satdas/maria/SOURCE/dataout/PRV_Ensemble
+  DIR_CICLO          /lustre/projetos/satdas/maria/SOURCE/dataout/JEDI_CYCL_3DENVAR_FGAT
+  ...
+```
+
+Confira três coisas:
+
+- [ ] Apareceu `OK: área pronta`.
+- [ ] Os caminhos de **SAÍDA** estão na **sua** pasta, ou onde você escolheu no Passo 5.
+- [ ] O `Espaço livre`, no fim, é suficiente.
+
+**Se mudar um caminho depois, rode este mesmo comando de novo.** Ele não apaga nem sobrescreve nada.
+
+A sua pasta fica anotada no arquivo `area.conf`. Se você errou a pasta, apague a anotação e repita o comando com a certa:
+
+```bash
+rm area.conf
+bash prepara_ambiente.bash /lustre/projetos/satdas/maria
+```
+
+### Algo deu errado na configuração?
+
+| O que apareceu | Causa | Como resolver |
+|---|---|---|
+| `DIR_GEFS: command not found` | espaço em volta do `=` | tirar o espaço |
+| `ERRO: DIR_GEFS está com valor inválido` | caminho vazio, sem `/` no começo ou com espaço | corrigir a linha dessa variável |
+| `ERRO: config.bash tem erro de escrita` | em geral, falta fechar uma aspa | `git diff config.bash` mostra as linhas que você mudou |
+| `ERRO: config.bash foi salvo no formato do Windows` | arquivo editado no Windows | `sed -i 's/\r$//' config.bash` |
+| `ERRO: a área do projeto não existe` | nome do projeto errado | conferir com `ls /lustre/projetos` |
+| `ERRO: sem permissão de escrita` | a pasta é de outra pessoa | usar uma pasta sua |
+| `ERRO: area.conf já aponta para outra área` | você já tinha informado outra pasta | `rm area.conf` e repetir |
+| `FALTA ou sem leitura: ...` | sem acesso aos programas | pedir leitura ao dono da pasta que aparece na mensagem |
+| `ERRO: rode antes: bash prepara_ambiente.bash` | o Passo 6 não foi feito | fazer o Passo 6 |
+
+Para ver o que você mudou, ou para desfazer **todas** as suas mudanças no arquivo e recomeçar:
+
+```bash
+git diff config.bash          # mostra o antes (-) e o depois (+); aperte q para sair
+git checkout config.bash      # volta ao original
+```
 
 ---
 
@@ -444,7 +665,7 @@ variational:
 
 ## Parte 8 — Exercícios
 
-Faça uma mudança por vez. Antes de cada um, aponte `DIR_CICLO` para uma pasta nova no `config.bash`; assim, o experimento de
+Faça uma mudança por vez. Antes de cada um, aponte `DIR_CICLO` para uma pasta nova (exemplo C do [Passo 5](#passo-5--mudar-um-caminho-só-se-o-passo-3-indicou)); assim, o experimento de
 controle não é sobrescrito. GEFS, membros e observações são reaproveitados.
 
 1. **Menos membros.** Use `MEMBROS=20` e rode o passo `ciclo`. O $J_o$ final muda? O incremento fica mais ruidoso?
@@ -503,18 +724,8 @@ file_base/               modelos de namelist e streams
 
 ### Caminhos
 
-Ficam todos no começo de `config.bash`. Se você já tem GEFS, membros ou IODA prontos, aponte o caminho para eles: com os
-mesmos nomes de arquivo, o passo é dado como pronto.
-
-| Variável | Conteúdo |
-|---|---|
-| `DIR_GFS_JACI`, `DIR_OBS_JACI` | GFS e BUFR do GDAS que já existem no JACI (só leitura) |
-| `DIR_GFS`, `DIR_GEFS`, `DIR_PREPBUFR48` | o que é baixado |
-| `DIR_IODA`, `DIR_IODA_AVIAO` | observações convertidas |
-| `DIR_SATBIAS_BASE` | correção de viés do AMSU-A |
-| `DIR_ENS_INIT`, `DIR_ENS_PREV` | condição inicial e previsão dos membros |
-| `DIR_CICLO` | análises e previsões do ciclo |
-| `OBS2IODA`, `OBS_ERRTABLE` | conversor e tabela de erros de observação |
+A lista completa das variáveis, com o que cada uma guarda e quando mudar, está no
+[Passo 3 da Parte 3](#passo-3--decidir-se-você-precisa-mudar-algum-caminho).
 
 ### Espaço, tempo e memória
 
